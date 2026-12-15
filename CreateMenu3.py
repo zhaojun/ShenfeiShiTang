@@ -48,16 +48,14 @@ class MenuApp:
         self.root.geometry("780x540")
         self.excel_path = tk.StringVar()
         self.df = None
-        self.template_index = 0  # 默认第一个模板
+        self.template_index = 0
 
-        # 顶部选择文件区域
         frame_top = tk.Frame(root)
         frame_top.pack(fill="x", padx=10, pady=6)
         tk.Label(frame_top, text="选择Excel文件").pack(side="left")
         tk.Entry(frame_top, textvariable=self.excel_path, width=62).pack(side="left", padx=5, pady=6)
         tk.Button(frame_top, text="浏览", command=self.select_excel).pack(side="left", padx=4)
 
-        # 模板下拉选择
         frame_tpl = tk.Frame(root)
         frame_tpl.pack(fill="x", padx=10, pady=2)
         tk.Label(frame_tpl, text="选择模板：").pack(side="left")
@@ -68,7 +66,6 @@ class MenuApp:
         opt.config(width=38)
         opt.pack(side="left", padx=6)
 
-        # 按钮区域
         frame_btn = tk.Frame(root)
         frame_btn.pack(pady=10)
         tk.Button(frame_btn, text="读取Excel", command=self.load_excel).grid(row=0, column=0, padx=8)
@@ -76,7 +73,7 @@ class MenuApp:
 
         self.info_text = tk.Text(root, height=14, width=92)
         self.info_text.pack(padx=10, pady=4)
-        self.log("✅已升级：支持小菜类、饮品类 + 多模板切换")
+        self.log("✅重构版：动态高度｜整体字体放大｜空分类自动隐藏｜修复全部已知问题")
 
     def on_template_sel(self, value):
         tpl_names = [t["name"] for t in TEMPLATE_LIST]
@@ -105,15 +102,15 @@ class MenuApp:
             messagebox.showerror("读取失败", str(e))
             self.log(f"❌{e}")
 
-    # 工具函数：文本自动换行，按字符宽度截断
+    # 增强自动换行：纯按像素宽度分割，不再依赖“、”符号
     def wrap_text(self, draw, text, font, max_width):
         lines = []
         if not text:
             return lines
-        words = text.split("、")
+        words = text.replace("、", "  ").split()
         current_line = ""
         for w in words:
-            test_line = (current_line + ("、" if current_line else "") + w).strip()
+            test_line = (current_line + (" " if current_line else "") + w).strip()
             bbox = draw.textbbox((0, 0), test_line, font=font)
             w_test = bbox[2] - bbox[0]
             if w_test <= max_width:
@@ -126,189 +123,196 @@ class MenuApp:
             lines.append(current_line)
         return lines
 
+    # 字体加载函数，跨平台兼容
+    def get_font(self, size):
+        try:
+            return ImageFont.truetype("simhei.ttf", size)
+        except:
+            pass
+        try:
+            return ImageFont.truetype("NotoSansCJK-Regular.ttc", size)
+        except:
+            return ImageFont.load_default(size=size)
+
+    # 公共函数：绘制双列菜品板块（单点/小菜/饮品共用）
+    def draw_two_column_section(self, draw, y, title, df_data, font_name, font_price, line_height, tpl, W):
+        if len(df_data) == 0:
+            return y
+        draw.text((60, y), f"▌{title}", font=self.font_col_header, fill=tpl["bar_color"])
+        y += 48
+        half = len(df_data) // 2 + 1
+        left_list = df_data.iloc[:half]
+        right_list = df_data.iloc[half:]
+        x_left = 60
+        x_right = W // 2 + 30
+        yy_left = y
+        yy_right = y
+        for _, r in left_list.iterrows():
+            name = str(r["菜品名称"]).replace("‑", "-").replace("–", "-").replace("—", "-")
+            price_val = float(r["价格"])
+            price = f"¥{int(price_val) if price_val.is_integer() else price_val}"
+            draw.text((x_left, yy_left), name, font=font_name, fill=tpl["text_normal"])
+            bbox = draw.textbbox((0, 0), price, font=font_price)
+            pw = bbox[2] - bbox[0]
+            draw.text((W // 2 - 40 - pw, yy_left), price, font=font_price, fill=tpl["price_red"])
+            yy_left += line_height
+        for _, r in right_list.iterrows():
+            name = str(r["菜品名称"]).replace("‑", "-").replace("–", "-").replace("—", "-")
+            price_val = float(r["价格"])
+            price = f"¥{int(price_val) if price_val.is_integer() else price_val}"
+            draw.text((x_right, yy_right), name, font=font_name, fill=tpl["text_normal"])
+            bbox = draw.textbbox((0, 0), price, font=font_price)
+            pw = bbox[2] - bbox[0]
+            draw.text((W - 70 - pw, yy_right), price, font=font_price, fill=tpl["price_red"])
+            yy_right += line_height
+        y = max(yy_left, yy_right) + 20
+        draw.line((60, y, W - 60, y), fill=tpl["line_color"], width=2)
+        y += 30
+        return y
+
     def draw_menu(self, save_path):
         tpl = TEMPLATE_LIST[self.template_index]
-        W, H = 1450, 1450
-        img = Image.new("RGB", (W, H), tpl["bg_color"])
-        draw = ImageDraw.Draw(img)
-        try:
-            font_main_title = ImageFont.truetype("simhei.ttf",60)
-            font_sub_title = ImageFont.truetype("simhei.ttf",28)
-            font_col_header = ImageFont.truetype("simhei.ttf",32)
-            font_text = ImageFont.truetype("simhei.ttf",22)
-            font_price = ImageFont.truetype("simhei.ttf",26)
-            font_foot = ImageFont.truetype("simhei.ttf",22)
-        except:
-            font_main_title = ImageFont.load_default(size=60)
-            font_sub_title = ImageFont.load_default(size=28)
-            font_col_header = ImageFont.load_default(size=32)
-            font_text = ImageFont.load_default(size=22)
-            font_price = ImageFont.load_default(size=26)
-            font_foot = ImageFont.load_default(size=22)
+        W = 1450
+        # 先给一个临时画布用于测量文字尺寸，后面再生成真实动态高度画布
+        tmp_img = Image.new("RGB", (W, 2000), tpl["bg_color"])
+        draw = ImageDraw.Draw(tmp_img)
 
-        draw.rectangle([0,0,W,12], fill=tpl["bar_color"])
-        draw.rectangle([0,H-12,W,H], fill=tpl["bar_color"])
+        # =========整体字号全部调大=========
+        font_main_title = self.get_font(66)
+        font_sub_title = self.get_font(32)
+        self.font_col_header = self.get_font(36)
+        font_text = self.get_font(26)
+        font_price = self.get_font(30)
+        font_single_text = self.get_font(30)
+        font_single_price = self.get_font(34)
+        font_foot = self.get_font(26)
 
         y = 40
-        draw.text((W//2, y), "餐车本周菜单", font=font_main_title, fill=tpl["title_color"], anchor="mm")
-        y +=72
-        draw.text((W//2, y), DATE_RANGE, font=font_sub_title, fill=tpl["title_color"], anchor="mm")
-        y +=40
-        draw.line((60,y,W-60,y), fill=tpl["line_color"], width=2)
-        y +=30
+        draw.text((W // 2, y), "餐车本周菜单", font=font_main_title, fill=tpl["title_color"], anchor="mm")
+        y += 76
+        draw.text((W // 2, y), DATE_RANGE, font=font_sub_title, fill=tpl["title_color"], anchor="mm")
+        y += 44
+        draw.line((60, y, W - 60, y), fill=tpl["line_color"], width=2)
+        y += 34
 
-        # ========= 每日盒饭区域 =========
-        draw.text((60, y), "▌每日盒饭", font=font_col_header, fill=tpl["bar_color"])
-        y +=50
-        col_width = (W - 140)//3
-        col_x = [60, 60+col_width, 60+col_width*2]
-        box_prices = ["11元盒饭","14元盒饭","17元盒饭"]
-        week_list = ["周一","周二","周三","周四","周五"]
-        for idx,price_name in enumerate(box_prices):
+        # =========每日盒饭区域=========
+        draw.text((60, y), "▌每日盒饭", font=self.font_col_header, fill=tpl["bar_color"])
+        y += 54
+        col_width = (W - 140) // 3
+        col_x = [60, 60 + col_width, 60 + col_width * 2]
+        box_prices = ["11元盒饭", "14元盒饭", "17元盒饭"]
+        week_list = ["周一", "周二", "周三", "周四", "周五"]
+        for idx, price_name in enumerate(box_prices):
             x0 = col_x[idx]
-            draw.rectangle([x0, y, x0+col_width-12, y+42], fill=tpl["bar_color"])
-            draw.text((x0 + (col_width-12)//2, y+21), price_name, font=font_col_header, fill=(255,255,255), anchor="mm")
-        y +=52
-        line_step = 62
+            draw.rectangle([x0, y, x0 + col_width - 12, y + 46], fill=tpl["bar_color"])
+            draw.text((x0 + (col_width - 12) // 2, y + 23), price_name, font=self.font_col_header, fill=(255, 255, 255), anchor="mm")
+        y += 56
+        line_step = 68
         wrap_max = col_width - 60
         for w in week_list:
-            for col_idx,price_name in enumerate(box_prices):
-                x_pos = col_x[col_idx] +12
-                row_filter = self.df[(self.df["价位"]==price_name) & (self.df["星期"]==w)]
+            for col_idx, price_name in enumerate(box_prices):
+                x_pos = col_x[col_idx] + 12
+                row_filter = self.df[(self.df["价位"] == price_name) & (self.df["星期"] == w)]
                 content = ""
-                if len(row_filter)>0:
+                if len(row_filter) > 0:
                     content = str(row_filter.iloc[0]["菜品内容"])
                 full_text = f"{w}  {content}"
                 lines = self.wrap_text(draw, full_text, font_text, wrap_max)
                 yy = y
                 for l in lines:
                     draw.text((x_pos, yy), l, font=font_text, fill=tpl["text_normal"])
-                    yy +=28
+                    yy += 32
             y += line_step
 
-        y +=30
-        draw.line((60,y,W-60,y), fill=tpl["line_color"], width=2)
-        y +=30
+        y += 34
+        draw.line((60, y, W - 60, y), fill=tpl["line_color"], width=2)
+        y += 34
 
-        # ========= 单点菜品 =========
-        draw.text((60, y), "▌单点菜品", font=font_col_header, fill=tpl["bar_color"])
-        y +=48
-        df_single = self.df[self.df["分类"]=="单点类"].copy()
-        half = len(df_single)//2 +1
-        left_list = df_single.iloc[:half]
-        right_list = df_single.iloc[half:]
-        x_left = 60
-        x_right = W//2 +30
-        yy_left = y
-        yy_right = y
-        for _,r in left_list.iterrows():
-            name = str(r["菜品名称"])
-            # 清理特殊横杠
-            name = name.replace("‑","-").replace("–","-").replace("—","-")
-            price_val = float(r["价格"])
-            price = f"¥{int(price_val) if price_val.is_integer() else price_val}"
-            draw.text((x_left, yy_left), name, font=font_text, fill=tpl["text_normal"])
-            bbox = draw.textbbox((0,0), price, font=font_price)
-            pw = bbox[2]-bbox[0]
-            draw.text((W//2 - 40 - pw, yy_left), price, font=font_price, fill=tpl["price_red"])
-            yy_left +=46
-        for _,r in right_list.iterrows():
-            name = str(r["菜品名称"])
-            name = name.replace("‑","-").replace("–","-").replace("—","-")
-            price_val = float(r["价格"])
-            price = f"¥{int(price_val) if price_val.is_integer() else price_val}"
-            draw.text((x_right, yy_right), name, font=font_text, fill=tpl["text_normal"])
-            bbox = draw.textbbox((0,0), price, font=font_price)
-            pw = bbox[2]-bbox[0]
-            draw.text((W-70-pw, yy_right), price, font=font_price, fill=tpl["price_red"])
-            yy_right +=46
+        # =========各双列板块，调用公共函数=========
+        df_single = self.df[self.df["分类"] == "单点类"].copy()
+        y = self.draw_two_column_section(draw, y, "单点菜品", df_single, font_single_text, font_single_price, 56, tpl, W)
 
-        # 取单点区域最大y，向下偏移
-        y = max(yy_left, yy_right) +20
-        draw.line((60,y,W-60,y), fill=tpl["line_color"], width=2)
-        y +=30
+        df_small = self.df[self.df["分类"] == "小菜类"].copy()
+        y = self.draw_two_column_section(draw, y, "小菜类", df_small, font_text, font_price, 50, tpl, W)
 
-        # ========= 小菜类 =========
-        draw.text((60, y), "▌小菜类", font=font_col_header, fill=tpl["bar_color"])
-        y +=48
-        df_small = self.df[self.df["分类"]=="小菜类"].copy()
-        half_s = len(df_small)//2 +1
-        left_s = df_small.iloc[:half_s]
-        right_s = df_small.iloc[half_s:]
-        yy_ls = y
-        yy_rs = y
-        for _,r in left_s.iterrows():
-            name = str(r["菜品名称"])
-            name = name.replace("‑","-").replace("–","-").replace("—","-")
-            price_val = float(r["价格"])
-            price = f"¥{int(price_val) if price_val.is_integer() else price_val}"
-            draw.text((x_left, yy_ls), name, font=font_text, fill=tpl["text_normal"])
-            bbox = draw.textbbox((0,0), price, font=font_price)
-            pw = bbox[2]-bbox[0]
-            draw.text((W//2 - 40 - pw, yy_ls), price, font=font_price, fill=tpl["price_red"])
-            yy_ls +=46
-        for _,r in right_s.iterrows():
-            name = str(r["菜品名称"])
-            name = name.replace("‑","-").replace("–","-").replace("—","-")
-            price_val = float(r["价格"])
-            price = f"¥{int(price_val) if price_val.is_integer() else price_val}"
-            draw.text((x_right, yy_rs), name, font=font_text, fill=tpl["text_normal"])
-            bbox = draw.textbbox((0,0), price, font=font_price)
-            pw = bbox[2]-bbox[0]
-            draw.text((W-70-pw, yy_rs), price, font=font_price, fill=tpl["price_red"])
-            yy_rs +=46
+        df_drink = self.df[self.df["分类"] == "饮品类"].copy()
+        y = self.draw_two_column_section(draw, y, "饮品类", df_drink, font_text, font_price, 50, tpl, W)
 
-        y = max(yy_ls, yy_rs)+20
-        draw.line((60,y,W-60,y), fill=tpl["line_color"], width=2)
-        y +=30
+        footer_height = 80
+        total_canvas_height = int(y + footer_height)
 
-        # ========= 饮品类 =========
-        draw.text((60, y), "▌饮品类", font=font_col_header, fill=tpl["bar_color"])
-        y +=48
-        df_drink = self.df[self.df["分类"]=="饮品类"].copy()
-        half_d = len(df_drink)//2 +1
-        left_d = df_drink.iloc[:half_d]
-        right_d = df_drink.iloc[half_d:]
-        yy_ld = y
-        yy_rd = y
-        for _,r in left_d.iterrows():
-            name = str(r["菜品名称"])
-            name = name.replace("‑","-").replace("–","-").replace("—","-")
-            price_val = float(r["价格"])
-            price = f"¥{int(price_val) if price_val.is_integer() else price_val}"
-            draw.text((x_left, yy_ld), name, font=font_text, fill=tpl["text_normal"])
-            bbox = draw.textbbox((0,0), price, font=font_price)
-            pw = bbox[2]-bbox[0]
-            draw.text((W//2 - 40 - pw, yy_ld), price, font=font_price, fill=tpl["price_red"])
-            yy_ld +=46
-        for _,r in right_d.iterrows():
-            name = str(r["菜品名称"])
-            name = name.replace("‑","-").replace("–","-").replace("—","-")
-            price_val = float(r["价格"])
-            price = f"¥{int(price_val) if price_val.is_integer() else price_val}"
-            draw.text((x_right, yy_rd), name, font=font_text, fill=tpl["text_normal"])
-            bbox = draw.textbbox((0,0), price, font=font_price)
-            pw = bbox[2]-bbox[0]
-            draw.text((W-70-pw, yy_rd), price, font=font_price, fill=tpl["price_red"])
-            yy_rd +=46
+        # 真正生成动态高度图片
+        img = Image.new("RGB", (W, total_canvas_height), tpl["bg_color"])
+        draw_real = ImageDraw.Draw(img)
+        top_bar_h =12
+        draw_real.rectangle([0, 0, W, top_bar_h], fill=tpl["bar_color"])
+        draw_real.rectangle([0, total_canvas_height-top_bar_h, W, total_canvas_height], fill=tpl["bar_color"])
 
-        draw.text((W//2, H-40), "— 欢迎订餐，感谢惠顾 —", font=font_foot, fill=tpl["foot_color"], anchor="mm")
+        # 重新实例化全部字体
+        font_main_title = self.get_font(66)
+        font_sub_title = self.get_font(32)
+        self.font_col_header = self.get_font(36)
+        font_text = self.get_font(26)
+        font_price = self.get_font(30)
+        font_single_text = self.get_font(30)
+        font_single_price = self.get_font(34)
+        font_foot = self.get_font(26)
+
+        y = 40
+        draw_real.text((W // 2, y), "餐车本周菜单", font=font_main_title, fill=tpl["title_color"], anchor="mm")
+        y += 76
+        draw_real.text((W // 2, y), DATE_RANGE, font=font_sub_title, fill=tpl["title_color"], anchor="mm")
+        y += 44
+        draw_real.line((60, y, W - 60, y), fill=tpl["line_color"], width=2)
+        y += 34
+
+        draw_real.text((60, y), "▌每日盒饭", font=self.font_col_header, fill=tpl["bar_color"])
+        y += 54
+        for idx, price_name in enumerate(box_prices):
+            x0 = col_x[idx]
+            draw_real.rectangle([x0, y, x0 + col_width - 12, y + 46], fill=tpl["bar_color"])
+            draw_real.text((x0 + (col_width - 12) // 2, y + 23), price_name, font=self.font_col_header, fill=(255, 255, 255), anchor="mm")
+        y += 56
+        for w in week_list:
+            for col_idx, price_name in enumerate(box_prices):
+                x_pos = col_x[col_idx] + 12
+                row_filter = self.df[(self.df["价位"] == price_name) & (self.df["星期"] == w)]
+                content = ""
+                if len(row_filter) > 0:
+                    content = str(row_filter.iloc[0]["菜品内容"])
+                full_text = f"{w}  {content}"
+                lines = self.wrap_text(draw_real, full_text, font_text, wrap_max)
+                yy = y
+                for l in lines:
+                    draw_real.text((x_pos, yy), l, font=font_text, fill=tpl["text_normal"])
+                    yy += 32
+            y += line_step
+        y += 34
+        draw_real.line((60, y, W - 60, y), fill=tpl["line_color"], width=2)
+        y += 34
+
+        y = self.draw_two_column_section(draw_real, y, "单点菜品", df_single, font_single_text, font_single_price, 56, tpl, W)
+        y = self.draw_two_column_section(draw_real, y, "小菜类", df_small, font_text, font_price, 50, tpl, W)
+        y = self.draw_two_column_section(draw_real, y, "饮品类", df_drink, font_text, font_price, 50, tpl, W)
+
+        # 动态页脚位置
+        draw_real.text((W // 2, y + 20), "— 欢迎订餐，感谢惠顾 —", font=font_foot, fill=tpl["foot_color"], anchor="mm")
         img.save(save_path)
         return save_path
 
     def generate_menu(self):
         if self.df is None:
-            messagebox.showwarning("提示","请先读取Excel")
+            messagebox.showwarning("提示", "请先读取Excel")
             return
         out_dir = "菜单输出"
         os.makedirs(out_dir, exist_ok=True)
-        out_file = os.path.join(out_dir,"本周菜单_多模板.png")
+        out_file = os.path.join(out_dir, "本周菜单_多模板.png")
         try:
             self.draw_menu(out_file)
-            self.log(f"✅生成完成：{out_file}")
-            messagebox.showinfo("完成",f"图片保存：{out_file}")
+            self.log(f"✅生成完成｜动态高度图片：{out_file}")
+            messagebox.showinfo("完成", f"图片保存：{out_file}")
         except Exception as e:
-            messagebox.showerror("错误",str(e))
+            messagebox.showerror("错误", str(e))
             self.log(f"❌{e}")
 
 if __name__ == "__main__":
